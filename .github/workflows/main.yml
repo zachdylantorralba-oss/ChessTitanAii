@@ -1,0 +1,61 @@
+
+name: Build CHESS TITAN AI APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["main"]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out CHESS TITAN AI
+        uses: actions/checkout@v4
+
+      - name: Check out Stockfish source
+        uses: actions/checkout@v4
+        with:
+          repository: official-stockfish/Stockfish
+          ref: sf_19
+          path: stockfish-src
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Android SDK and NDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android NDK
+        run: sdkmanager "ndk;28.2.13676358"
+
+      - name: Build Stockfish for Android arm64
+        working-directory: stockfish-src/src
+        run: |
+          export ANDROID_NDK_ROOT="${ANDROID_HOME}/ndk/28.2.13676358"
+          export PATH="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH"
+          echo "$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin" >> "$GITHUB_PATH"
+          make net
+          make -j2 build ARCH=armv8 COMP=ndk
+          make strip ARCH=armv8 COMP=ndk
+          mkdir -p ../../app/src/main/jniLibs/arm64-v8a ../../app/src/main/assets/engine
+          cp stockfish ../../app/src/main/jniLibs/arm64-v8a/libstockfish.so
+          cp ../Copying.txt ../../app/src/main/assets/engine/Copying.txt
+          chmod 755 ../../app/src/main/jniLibs/arm64-v8a/libstockfish.so
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.9
+
+      - name: Build debug APK
+        run: gradle --no-daemon assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: CHESS-TITAN-AI-Stockfish-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
